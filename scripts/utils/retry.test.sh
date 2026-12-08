@@ -92,5 +92,14 @@ testRejectsZeroAttempts() {
   assertContains "$out" "ATTEMPTS must be at least 1"
 }
 
+testBackoffWithLeadingZero() {
+  # BACKOFF=08 must be read as decimal 8, not rejected as invalid octal.
+  out=$(ATTEMPTS=2 BACKOFF=08 bash "$retry" false 2>&1)
+  rc=$?
+  assertEquals "exit 1" 1 $rc
+  assertContains "$out" "sleeping 8s"
+  assertContains "$out" "failed after 2 attempts"
+}
+
 # shellcheck disable=SC1091
 source "${SHUNIT2}/shunit2"
