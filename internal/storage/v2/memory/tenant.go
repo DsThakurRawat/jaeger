@@ -143,7 +143,11 @@ func (t *Tenant) storeTraces(tracesById map[pcommon.TraceID]ptrace.ResourceSpans
 	}
 }
 
-// findTraceAndIds returns references to stored traces so ID-only searches avoid copies.
+// findTraceAndIds returns the matching traces ranked like a paginated search:
+// by the latest start time among their matching spans, newest first, so the
+// SearchDepth cap keeps the traces a time-ordered search would return rather
+// than the ones that happen to have been written most recently. It returns
+// references to stored traces so ID-only searches avoid copies.
 // Callers must hold t.mu.RLock while reading the referenced trace data and make
 // independent copies before handing traces to a reader.
 func (t *Tenant) findTraceAndIds(query tracestore.TraceQueryParams) ([]traceAndId, error) {
@@ -159,22 +163,27 @@ func (t *Tenant) findTraceAndIds(query tracestore.TraceQueryParams) ([]traceAndI
 	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	traceAndIds := make([]traceAndId, 0, searchDepth)
-	n := len(t.traces)
+	// Ranking by span start time requires visiting every stored trace: any
+	// trace written earlier can still hold the newest matching span.
+	var matches []matchedTrace
 	for i := range t.traces {
-		if uint64(len(traceAndIds)) == uint64(searchDepth) {
-			break
+		entry := t.traces[i]
+		if entry.id.IsEmpty() {
+			continue
 		}
-		index := (t.mostRecent - i + n) % n
-		traceById := t.traces[index]
-		if traceById.id.IsEmpty() {
-			// Finding an empty ID means we reached a gap in the ring buffer
-			// that has not yet been filled with traces.
-			break
+		startTime, ok := latestMatchingSpanStart(entry.trace, query, filter)
+		if !ok {
+			continue
 		}
-		if validTrace(traceById.trace, query, filter) {
-			traceAndIds = append(traceAndIds, traceById)
-		}
+		matches = append(matches, matchedTrace{key: traceKey{startTime: startTime, traceID: entry.id}, entry: entry})
+	}
+	slices.SortStableFunc(matches, func(a, b matchedTrace) int { return compareTraceKeys(a.key, b.key) })
+	if uint64(len(matches)) > uint64(searchDepth) {
+		matches = matches[:searchDepth]
+	}
+	traceAndIds := make([]traceAndId, len(matches))
+	for i, m := range matches {
+		traceAndIds[i] = m.entry
 	}
 	return traceAndIds, nil
 }

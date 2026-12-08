@@ -908,12 +908,25 @@ func TestNewStore_ReverseChronologicalOrder(t *testing.T) {
 		MaxTraces: maxTraces,
 	})
 	require.NoError(t, err)
-	writeTenTraces(t, store)
+	// Write traces out of start-time order: ingestion order must not decide
+	// which matches a capped search returns. The ring holds maxTraces traces,
+	// so the first write (trace 1) is evicted by the last one.
+	base := time.Now()
+	for _, i := range []int{1, 5, 3, 9, 2, 8, 4, 6, 7} {
+		traceID := fromString(t, fmt.Sprintf("000000000000000%d0000000000000000", i))
+		traces := ptrace.NewTraces()
+		span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(traceID)
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(base.Add(time.Duration(i) * time.Minute)))
+		span.SetEndTimestamp(pcommon.NewTimestampFromTime(base.Add(time.Duration(i)*time.Minute + time.Second)))
+		require.NoError(t, store.WriteTraces(context.Background(), traces))
+	}
 	iter := store.FindTraces(context.Background(), tracestore.TraceQueryParams{
 		SearchDepth: 5,
 		Attributes:  pcommon.NewMap(),
 	})
-	// This test whether the traces are fetched in Reverse Chronological Order
+	// The cap keeps the surviving traces with the latest span start times,
+	// newest first: 9, 8, 7, 6, 5.
 	iterLength := 0
 	for traces, err := range iter {
 		require.NoError(t, err)
@@ -923,6 +936,41 @@ func TestNewStore_ReverseChronologicalOrder(t *testing.T) {
 		iterLength++
 	}
 	assert.Equal(t, 5, iterLength)
+}
+
+func TestFindTraces_SearchDepthKeepsNewestByStartTime(t *testing.T) {
+	store, err := NewStore(Configuration{
+		MaxTraces: 10,
+	})
+	require.NoError(t, err)
+	base := time.Now()
+	writeTrace := func(idDigit int, start time.Time) pcommon.TraceID {
+		traceID := fromString(t, fmt.Sprintf("000000000000000%d0000000000000000", idDigit))
+		traces := ptrace.NewTraces()
+		span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(traceID)
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
+		span.SetEndTimestamp(pcommon.NewTimestampFromTime(start.Add(time.Second)))
+		require.NoError(t, store.WriteTraces(context.Background(), traces))
+		return traceID
+	}
+	// Ingest the newer trace first, then an older-started one: a search capped
+	// at one result must still return the trace with the latest span start.
+	newerID := writeTrace(1, base.Add(2*time.Minute))
+	writeTrace(2, base.Add(1*time.Minute))
+
+	iter := store.FindTraces(context.Background(), tracestore.TraceQueryParams{
+		SearchDepth: 1,
+		Attributes:  pcommon.NewMap(),
+	})
+	iterLength := 0
+	for traces, err := range iter {
+		require.NoError(t, err)
+		assert.Len(t, traces, 1)
+		assert.Equal(t, newerID, traces[0].ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).TraceID())
+		iterLength++
+	}
+	assert.Equal(t, 1, iterLength)
 }
 
 func TestInvalidMaxTracesErr(t *testing.T) {

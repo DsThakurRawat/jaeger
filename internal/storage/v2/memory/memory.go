@@ -200,8 +200,9 @@ func (st *Store) FindTraces(ctx context.Context, query tracestore.TraceQueryPara
 	}
 }
 
-// FindTraceIDs without Pagination returns the most recently written matching
-// traces up to SearchDepth, as FindTraces does. With Pagination it sorts the
+// FindTraceIDs without Pagination returns the matching traces ranked like a
+// paginated search (latest matching span start first), capped at SearchDepth,
+// as FindTraces does. With Pagination it sorts the
 // matching traces by traceKey, returns the page that follows the query's
 // token, at most PageSize traces, and carries the next page's token if more
 // traces match.
