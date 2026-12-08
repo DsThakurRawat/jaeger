@@ -36,7 +36,9 @@ if [ "$ATTEMPTS" -lt 1 ]; then
 fi
 
 i=1
-backoff=$BACKOFF
+# Normalize to base 10: a leading zero (e.g. BACKOFF=08) would otherwise be
+# parsed as octal by $((...)) and abort the script after the first attempt.
+backoff=$((10#$BACKOFF))
 while true; do
   if "$@"; then
     exit 0
