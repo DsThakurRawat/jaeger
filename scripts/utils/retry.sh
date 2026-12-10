@@ -30,6 +30,11 @@ esac
 case "$BACKOFF" in
   ''|*[!0-9]*) echo "retry.sh: BACKOFF must be a non-negative integer (got '$BACKOFF')" >&2; exit 2 ;;
 esac
+# Normalize to base 10: a leading zero (BACKOFF=08) makes bash read the value
+# as octal, and 8 is not an octal digit, so the doubling below would abort.
+ATTEMPTS=$((10#$ATTEMPTS))
+BACKOFF=$((10#$BACKOFF))
+
 if [ "$ATTEMPTS" -lt 1 ]; then
   echo "retry.sh: ATTEMPTS must be at least 1 (got '$ATTEMPTS')" >&2
   exit 2
