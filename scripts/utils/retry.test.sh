@@ -92,5 +92,29 @@ testRejectsZeroAttempts() {
   assertContains "$out" "ATTEMPTS must be at least 1"
 }
 
+testLeadingZeroBackoffIsDecimal() {
+  # BACKOFF=08 is not a valid octal number, so the script has to read it as
+  # eight decimal seconds instead of aborting on the first retry.
+  stub="$TMPDIR_TEST/sleep-stub-$$"
+  log="$TMPDIR_TEST/sleeps-$$"
+  mkdir -p "$stub"
+  printf '#!/bin/bash\necho "$1" >> "%s"\n' "$log" > "$stub/sleep"
+  chmod +x "$stub/sleep"
+  out=$(PATH="$stub:$PATH" ATTEMPTS=3 BACKOFF=08 bash "$retry" false 2>&1)
+  rc=$?
+  assertEquals "exit 1" 1 $rc
+  assertContains "$out" "failed after 3 attempts"
+  assertEquals "backoff read as decimal and doubled" "8
+16" "$(cat "$log")"
+  rm -rf "$stub" "$log"
+}
+
+testLeadingZeroAttemptsIsDecimal() {
+  out=$(ATTEMPTS=03 BACKOFF=0 bash "$retry" false 2>&1)
+  rc=$?
+  assertEquals "exit 1" 1 $rc
+  assertContains "$out" "failed after 3 attempts"
+}
+
 # shellcheck disable=SC1091
 source "${SHUNIT2}/shunit2"
