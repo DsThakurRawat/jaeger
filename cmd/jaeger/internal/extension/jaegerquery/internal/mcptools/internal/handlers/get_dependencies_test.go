@@ -132,6 +132,21 @@ func TestGetDependenciesHandler_Handle_EmptyResult(t *testing.T) {
 	assert.Empty(t, output.Dependencies)
 }
 
+func TestGetDependenciesHandler_Handle_RejectsMalformedRelativeTime(t *testing.T) {
+	mock := &mockDependencyService{}
+	h := &getDependenciesHandler{queryService: mock}
+
+	_, _, err := h.handle(context.Background(), nil, types.GetDependenciesInput{
+		StartTime: "-1h",
+		EndTime:   "--1h",
+	})
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "invalid end_time")
+	assert.ErrorContains(t, err, "invalid relative time format")
+	assert.True(t, mock.capturedEndTs.IsZero(), "the storage must not be queried for a malformed time range")
+}
+
 func TestNewGetDependenciesHandler(t *testing.T) {
 	handler := NewGetDependenciesHandler(nil)
 	assert.NotNil(t, handler)
@@ -176,6 +191,16 @@ func TestParseTimeParam(t *testing.T) {
 		{
 			name:      "invalid relative",
 			input:     "-invalid",
+			wantError: true,
+		},
+		{
+			name:      "double-signed relative",
+			input:     "--1h",
+			wantError: true,
+		},
+		{
+			name:      "explicitly signed relative",
+			input:     "-+1h",
 			wantError: true,
 		},
 	}

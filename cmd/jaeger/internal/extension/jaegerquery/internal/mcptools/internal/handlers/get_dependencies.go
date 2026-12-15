@@ -104,7 +104,16 @@ func parseTimeParam(input string) (time.Time, error) {
 	}
 
 	if strings.HasPrefix(input, "-") {
-		duration, err := time.ParseDuration(input[1:])
+		// A relative time is a single '-' followed by an unsigned duration, e.g. "-1h".
+		// Passing the remainder straight to ParseDuration would also accept a signed
+		// duration, so "--1h" would resolve to an hour in the future instead of being
+		// rejected, and the caller would query a range it never asked for.
+		rest := input[1:]
+		if rest == "" || rest[0] == '-' || rest[0] == '+' {
+			return time.Time{}, fmt.Errorf(
+				"invalid relative time format %q: expected an unsigned duration after '-', e.g. '-1h'", input)
+		}
+		duration, err := time.ParseDuration(rest)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("invalid relative time format: %w", err)
 		}
