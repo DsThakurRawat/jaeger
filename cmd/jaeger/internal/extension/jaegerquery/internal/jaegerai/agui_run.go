@@ -276,6 +276,20 @@ func (c *acpClient) SessionUpdate(_ context.Context, n acp.SessionNotification) 
 				marshalToolArgsDelta(u.ToolCall.RawInput),
 			))
 		}
+		// An agent may report a call that has already finished in a single
+		// tool_call update. AG-UI rejects RUN_FINISHED while a tool call is
+		// still open, so the final status and output are honoured here too.
+		if u.ToolCall.RawOutput != nil {
+			run.emit(aguievents.NewToolCallResultEvent(
+				toolResultMessageID(u.ToolCall.ToolCallId),
+				string(u.ToolCall.ToolCallId),
+				flattenToolResultContent(u.ToolCall.RawOutput),
+			))
+		}
+		status := string(u.ToolCall.Status)
+		if status == string(acp.ToolCallStatusCompleted) || status == string(acp.ToolCallStatusFailed) {
+			run.emit(aguievents.NewToolCallEndEvent(string(u.ToolCall.ToolCallId)))
+		}
 	}
 	if u.ToolCallUpdate != nil {
 		if u.ToolCallUpdate.RawInput != nil {

@@ -911,3 +911,32 @@ func TestACPClientUnsupportedOperationsReturnError(t *testing.T) {
 	_, err = c.WaitForTerminalExit(context.Background(), acp.WaitForTerminalExitRequest{})
 	require.ErrorIs(t, err, errNotSupported)
 }
+
+func TestACPClientSessionUpdateToolCallEmitsResultAndEnd(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c := newAGUIRun(context.Background(), rec, "thread-1", "run-1")
+
+	completed := acp.ToolCallStatusCompleted
+	err := newACPClient(c).SessionUpdate(context.Background(), acp.SessionNotification{
+		Update: acp.SessionUpdate{
+			ToolCall: &acp.SessionUpdateToolCall{
+				ToolCallId: "tool-1",
+				Title:      "get_services",
+				RawInput:   map[string]any{},
+				RawOutput:  map[string]any{"hits": 42},
+				Status:     completed,
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	events := parseSSEEvents(t, rec.Body.String())
+	types := eventTypes(events)
+	assert.Equal(t, []string{"TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_RESULT", "TOOL_CALL_END"}, types,
+		"a tool call that already carries its final status and output must close, or AG-UI rejects RUN_FINISHED")
+
+	resultEvent := events[2]
+	assert.Equal(t, "tool-1", resultEvent["toolCallId"])
+	assert.Equal(t, `{"hits":42}`, resultEvent["content"])
+	assert.Equal(t, "tool-1", events[3]["toolCallId"])
+}
